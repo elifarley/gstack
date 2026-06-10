@@ -170,6 +170,38 @@ function rewriteSectionBase(content: string): string {
   );
 }
 
+/**
+ * Make the hardcoded Claude install path honor CLAUDE_CONFIG_DIR.
+ *
+ * Templates write the canonical Claude path `~/.claude/skills/gstack/...`. That
+ * resolves only when Claude Code reads config from the default `~/.claude`. When
+ * the user sets `CLAUDE_CONFIG_DIR` (one config dir per model/provider), skills
+ * install under `$CLAUDE_CONFIG_DIR/skills/gstack` and `~/.claude/skills/gstack`
+ * does not exist. A bash block that does `source ~/.claude/skills/gstack/bin/...`
+ * then silently fails to load — the codex preflight helpers go undefined and
+ * /autoplan reports a false `[codex-unavailable: auth missing]` on every run.
+ *
+ * Fix: rewrite the literal Claude base to the self-contained shell expansion
+ * `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/gstack`. It must be self-contained
+ * (no pre-set variable) because each SKILL.md bash block runs in its own shell —
+ * which is why Claude's references are hardcoded literals, not a `$GSTACK_ROOT`
+ * variable. Parameter expansion is evaluated in-shell at every use site.
+ *
+ * Regression-safe: with CLAUDE_CONFIG_DIR unset (the default install) the
+ * expansion is byte-identical to `$HOME/.claude/skills/gstack`. Mirrors the codex
+ * host's existing `~/.claude/skills/gstack` → `$GSTACK_ROOT` rewrite, extended to
+ * the Claude host. Run AFTER rewriteSectionBase and only when !OUT_DIR, so the
+ * --out-dir dev render keeps its literal-install semantics (see callers).
+ */
+function portabilizeClaudeConfigDir(content: string): string {
+  // Longest-prefix-first; the emitted target contains `$HOME/.claude}` (with the
+  // brace), never `$HOME/.claude/`, so no replacement re-matches its own output.
+  return content
+    .replaceAll('${HOME}/.claude/skills/gstack', '${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/gstack')
+    .replaceAll('$HOME/.claude/skills/gstack', '${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/gstack')
+    .replaceAll('~/.claude/skills/gstack', '${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/gstack');
+}
+
 // HostPaths, HOST_PATHS, and TemplateContext imported from ./resolvers/types (line 7-8)
 // Design constants (AI_SLOP_BLACKLIST, OPENAI_HARD_REJECTIONS, OPENAI_LITMUS_CHECKS)
 // live in ./resolvers/constants and are consumed by resolvers directly.
@@ -864,6 +896,12 @@ function processTemplate(tmplPath: string, host: Host = 'claude'): { outputPath:
   // --out-dir: repoint section-base paths to the out-dir (no-op otherwise).
   if (host === 'claude') content = rewriteSectionBase(content);
 
+  // Honor CLAUDE_CONFIG_DIR for the gstack install path in normal generation.
+  // Skipped under --out-dir (dev render): rewriteSectionBase already repointed
+  // section paths, and the out-dir contract pins bin paths to the literal
+  // ~/.claude install — so the two transforms stay mutually exclusive.
+  if (host === 'claude' && !OUT_DIR) content = portabilizeClaudeConfigDir(content);
+
   return { outputPath, content, symlinkLoop, catalogParts };
 }
 
@@ -903,9 +941,10 @@ function processSectionTemplate(
   if (host !== 'claude') {
     content = applyHostRewrites(content, hostConfig);
   } else {
-    // --out-dir: a section may cross-reference another section by absolute path;
-    // repoint those to the out-dir too (no-op when --out-dir is unset).
-    content = rewriteSectionBase(content);
+    // --out-dir: repoint section cross-refs to the out-dir. In normal generation,
+    // honor CLAUDE_CONFIG_DIR for the gstack install path instead — mutually
+    // exclusive, since rewriteSectionBase is a no-op when --out-dir is unset.
+    content = OUT_DIR ? rewriteSectionBase(content) : portabilizeClaudeConfigDir(content);
   }
 
   // Plain generated header (no frontmatter to insert after).

@@ -1936,10 +1936,13 @@ describe('Codex generation (--host codex)', () => {
   // ─── Claude output regression guard ─────────────────────────
 
   test('Claude output unchanged: review skill still uses .claude/skills/ paths', () => {
-    // Codex changes must NOT affect Claude output
+    // Codex changes must NOT affect Claude output. The gstack install path is
+    // emitted in CLAUDE_CONFIG_DIR-honoring form (${CLAUDE_CONFIG_DIR:-$HOME/.claude})
+    // so per-provider config dirs resolve; it still points under .claude, never
+    // a Codex/.agents path.
     const content = fs.readFileSync(path.join(ROOT, 'review', 'SKILL.md'), 'utf-8');
     expect(content).toContain('.claude/skills/review/checklist.md');
-    expect(content).toContain('~/.claude/skills/gstack');
+    expect(content).toContain('${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/gstack');
     // Must NOT contain Codex paths
     expect(content).not.toContain('.agents/skills');
     expect(content).not.toContain('~/.codex/');
@@ -1947,7 +1950,7 @@ describe('Codex generation (--host codex)', () => {
 
   test('Claude output unchanged: ship skill still uses .claude/skills/ paths', () => {
     const content = readShipUnion();
-    expect(content).toContain('~/.claude/skills/gstack');
+    expect(content).toContain('${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/gstack');
     expect(content).not.toContain('.agents/skills');
     expect(content).not.toContain('~/.codex/');
   });

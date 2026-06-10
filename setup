@@ -1132,8 +1132,14 @@ if [ "$INSTALL_KIRO" -eq 1 ]; then
     fi
   done
 
-  # Rewrite root SKILL.md paths for Kiro
-  sed -e "s|~/.claude/skills/gstack|~/.kiro/skills/gstack|g" \
+  # Rewrite root SKILL.md paths for Kiro.
+  # First rule (single-quoted so the shell doesn't expand it): the Claude SKILL.md
+  # now emits `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/gstack` (CLAUDE_CONFIG_DIR
+  # is Claude-only). Collapse the whole expansion to the Kiro path BEFORE the
+  # substring rules run — otherwise rule 2 would rewrite only the inner
+  # `.claude/skills/gstack` and leave a broken `${CLAUDE_CONFIG_DIR:-$HOME/.kiro}...`.
+  sed -e 's|\${CLAUDE_CONFIG_DIR:-\$HOME/\.claude}/skills/gstack|~/.kiro/skills/gstack|g' \
+      -e "s|~/.claude/skills/gstack|~/.kiro/skills/gstack|g" \
       -e "s|\.claude/skills/gstack|.kiro/skills/gstack|g" \
       -e "s|\.claude/skills|.kiro/skills|g" \
       "$SOURCE_GSTACK_DIR/SKILL.md" > "$KIRO_GSTACK/SKILL.md"
